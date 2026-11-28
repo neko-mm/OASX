@@ -4,9 +4,9 @@ part of i18n;
 final Map<String, String> _cn_general_battle_config = {
   'general_battle_config': '通用战斗配置',
   'lock_team_enable': '锁定阵容',
-  'lock_team_enable_help': '如果锁定阵容将无法启用预设队伍、加成功能',
+  'lock_team_enable_help': '锁定后通常无法切预设与加成（战前预设副本除外）',
   'preset_enable': '启用切换预设队伍',
-  'preset_enable_help': '将会在第一次战斗的时候切换队伍预设',
+  'preset_enable_help': '战前或首次进入战斗时切换队伍预设',
   'preset_group': '第 X 个预设组',
   'preset_group_help': '可选[1~7]',
   'preset_team': '第 X 个预设队伍',
