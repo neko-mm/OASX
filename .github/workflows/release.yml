@@ -1,9 +1,11 @@
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - "master"
+      - "personal"
     tags:
       - "v*"
 
@@ -29,7 +31,7 @@ jobs:
           - label: Linux
             os: ubuntu-latest
           - label: Windows
-            os: windows-latest
+            os: windows-2022
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -55,6 +57,221 @@ jobs:
           echo "Flutter cache hit: ${{ steps.flutter-action.outputs.CACHE-HIT }}"
           echo "Pub cache key: ${{ steps.flutter-action.outputs.PUB-CACHE-KEY }}"
           echo "Pub cache hit: ${{ steps.flutter-action.outputs.PUB-CACHE-HIT }}"
+
+      - name: Check click trace and updater UI
+        if: matrix.label == 'Linux'
+        shell: bash
+        run: |
+          flutter test test/click_trace_models_test.dart
+          flutter test test/oas_source_config_test.dart
+          flutter test test/home_task_feedback_test.dart
+          flutter test test/ai_log_analysis_test.dart
+          flutter test test/deploy_retry_test.dart
+          flutter test test/deploy_progress_test.dart test/auto_deploy_overlay_test.dart
+          flutter test test/time_picker_contrast_test.dart
+          python3 -m unittest discover -s script -p 'test_publish_test_release.py'
+          flutter analyze lib/modules/server/models/deploy_progress.dart lib/modules/server/models/deploy_log_archive.dart lib/modules/server/models/deploy_git_prefetcher.dart lib/modules/home/widgets/auto_deploy_overlay.dart lib/modules/home/widgets/deploy_stage_panel.dart test/deploy_progress_test.dart test/auto_deploy_overlay_test.dart
+          flutter analyze lib/modules/server/models/deploy_retry.dart lib/modules/server/models/deploy_command.dart test/deploy_retry_test.dart
+          flutter analyze lib/modules/args/widgets/date_time_picker.dart test/time_picker_contrast_test.dart
+          flutter analyze lib/service/ai_analysis lib/modules/settings/ai_settings_card.dart lib/modules/home/widgets/ai_analysis_panel.dart
+          flutter analyze lib/modules/home/models/click_trace_models.dart lib/modules/home/widgets/click_trace_panel.dart lib/modules/home/widgets/active_config_panel.dart lib/modules/home/widgets/workbench_sidebar_panel.dart lib/modules/home/controllers/dashboard_controller.dart lib/service/app_update_service.dart lib/service/app_update/app_version_utils.dart lib/service/app_update/installers/windows_update_installer.dart lib/translation/i18n_content.dart lib/translation/cn_parts/cn_ui.dart lib/translation/i18n_us.dart
+          flutter analyze lib/main.dart lib/config/theme.dart lib/service/theme_service.dart lib/service/appearance_service.dart lib/service/oas_source_service.dart lib/service/window_service.dart lib/service/window_service_restart.dart lib/modules/common/widgets/app_background.dart lib/modules/common/widgets/glass_panel.dart lib/modules/common/widgets/underlined_tab.dart lib/modules/home/index.dart lib/modules/home/widgets/oas_source_dialog.dart lib/modules/home/widgets/config_collection_panel.dart lib/modules/home/widgets/config_collection_tile.dart lib/modules/home/widgets/task_status_row.dart lib/modules/home/widgets/task_status_swipe_container.dart lib/modules/home/widgets/task_catalog_panel.dart lib/modules/home/widgets/active_config_panel.dart lib/modules/home/widgets/workbench_sidebar_panel.dart lib/modules/home/widgets/log_center_panel.dart lib/modules/home/widgets/log_center_toolbar.dart lib/modules/settings/appearance_card.dart lib/modules/settings/settings_view.dart lib/modules/settings/widgets/setting_card.dart lib/modules/server/models/oas_source_config.dart lib/modules/server/controllers/server_controller.dart
+
+      - name: Build Windows test package
+        if: matrix.label == 'Windows'
+        shell: pwsh
+        run: |
+          ./launcher/Test-ApplyUpdate.ps1
+          flutter test test/deploy_retry_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'OAS startup retry tests failed.' }
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows build failed.' }
+          ./launcher/Package-Windows.ps1 -Channel test -Version "${{ github.sha }}"
+          $releasePath = Join-Path $env:GITHUB_WORKSPACE 'build/windows/x64/runner/Release'
+          if (!(Test-Path $releasePath)) {
+            $releasePath = Join-Path $env:GITHUB_WORKSPACE 'build/windows/runner/Release'
+          }
+          $proxyResultPath = Join-Path $env:RUNNER_TEMP 'oasx-proxy-fallback-verify.txt'
+          $proxyProbe = Start-Process -FilePath (Join-Path $releasePath 'OASX.Launcher.exe') `
+            -ArgumentList @('--verify-proxy-fallback', ('"' + $proxyResultPath + '"')) `
+            -WorkingDirectory $releasePath -Wait -PassThru
+          if (!(Test-Path $proxyResultPath)) { throw 'Proxy fallback probe produced no result.' }
+          if ($proxyProbe.ExitCode -ne 0 -or (Get-Content -LiteralPath $proxyResultPath -Raw).Trim() -ne 'OK') {
+            throw ('Proxy fallback probe failed: ' + (Get-Content -LiteralPath $proxyResultPath -Raw))
+          }
+          $gitSafetyPath = Join-Path $env:RUNNER_TEMP 'oasx-git-safety-verify.txt'
+          $gitSafety = Start-Process -FilePath (Join-Path $releasePath 'OASX.Launcher.exe') `
+            -ArgumentList @('--verify-git-safety', ('"' + $gitSafetyPath + '"')) `
+            -WorkingDirectory $releasePath -Wait -PassThru
+          if (!(Test-Path $gitSafetyPath)) { throw 'Git safety probe produced no result.' }
+          if ($gitSafety.ExitCode -ne 0 -or (Get-Content -LiteralPath $gitSafetyPath -Raw).Trim() -ne 'OK') {
+            throw ('Git safety probe failed: ' + (Get-Content -LiteralPath $gitSafetyPath -Raw))
+          }
+          $handoffPath = Join-Path $env:RUNNER_TEMP 'oasx-apply-handoff-verify.txt'
+          $handoff = Start-Process -FilePath (Join-Path $releasePath 'OASX.Launcher.exe') `
+            -ArgumentList @('--verify-apply-handoff', ('"' + $handoffPath + '"')) `
+            -WorkingDirectory $releasePath -Wait -PassThru
+          if (!(Test-Path $handoffPath)) { throw 'PowerShell handoff probe produced no result.' }
+          $handoffResult = Get-Content -LiteralPath $handoffPath -Raw
+          Write-Host $handoffResult
+          if ($handoff.ExitCode -ne 0 -or $handoffResult.Trim() -ne 'OK') {
+            throw 'Launcher could not hand off a staged package to PowerShell.'
+          }
+          $resultPath = Join-Path $env:RUNNER_TEMP 'oasx-launcher-verify.txt'
+          $probe = Start-Process -FilePath (Join-Path $releasePath 'OASX.Launcher.exe') `
+            -ArgumentList @('--verify-test-update', ('"' + $resultPath + '"')) `
+            -WorkingDirectory $releasePath -Wait -PassThru
+          if (!(Test-Path $resultPath)) { throw 'Launcher update probe produced no result.' }
+          $probeResult = Get-Content -LiteralPath $resultPath -Raw
+          Write-Host $probeResult
+          if ($probe.ExitCode -ne 0 -or $probeResult.Trim() -ne 'OK') {
+            if ($probeResult -match 'System.Net.WebException' -and
+                $probeResult -match '\(403\) Forbidden') {
+              Write-Warning 'GitHub declined the optional ZIP download probe; Git package verification will run after publication.'
+            } else {
+              throw 'Launcher could not fetch and validate the current test update.'
+            }
+          }
+
+      - name: Upload Windows test package
+        if: matrix.label == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oasx-master-test-${{ github.sha }}
+          path: build/windows/x64/runner/Release/
+          retention-days: 7
+
+  publish_master_windows:
+    name: Publish Master Windows
+    if: ${{ github.ref == 'refs/heads/master' }}
+    needs: warm_flutter_cache
+    runs-on: ubuntu-latest
+    concurrency:
+      group: oasx-master-publication
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Download Windows test package
+        uses: actions/download-artifact@v4
+        with:
+          name: oasx-master-test-${{ github.sha }}
+          path: oasx-test-package
+
+      - name: Publish test update
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'Newer master commit exists; skip this package.'
+            exit 0
+          fi
+          python3 script/publish_test_release.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --sha "$GITHUB_SHA" --run-number "$GITHUB_RUN_NUMBER" \
+            --package-dir oasx-test-package --notes CHANGELATEST.md
+
+  publish_master_git:
+    name: Publish Master Git Package
+    if: ${{ github.ref == 'refs/heads/master' }}
+    needs: warm_flutter_cache
+    runs-on: ubuntu-latest
+    concurrency:
+      group: oasx-master-git-publication
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          path: git-package
+
+      - name: Download Windows test package
+        uses: actions/download-artifact@v4
+        with:
+          name: oasx-master-test-${{ github.sha }}
+          path: binary-package
+
+      - name: Publish compiled files to Git branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(git -C git-package ls-remote origin refs/heads/master | cut -f1)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'Newer master commit exists; skip this package.'
+            exit 0
+          fi
+          cd git-package
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code origin refs/heads/oasx-bin-test >/dev/null; then
+            git fetch origin refs/heads/oasx-bin-test
+            git checkout -B oasx-bin-test FETCH_HEAD
+          else
+            git checkout --orphan oasx-bin-test
+          fi
+          git rm -r -f -q --ignore-unmatch .
+          rsync -a --delete --exclude='.git/' ../binary-package/ ./
+          git add -A
+          git commit -m "发布 OASX 测试版 $GITHUB_SHA"
+          git push origin HEAD:refs/heads/oasx-bin-test
+
+  verify_master_git:
+    name: Verify Master Git Package
+    if: ${{ github.ref == 'refs/heads/master' }}
+    needs: publish_master_git
+    runs-on: windows-2022
+    steps:
+      - name: Download Windows test package
+        uses: actions/download-artifact@v4
+        with:
+          name: oasx-master-test-${{ github.sha }}
+          path: test-package
+
+      - name: Verify Git updater
+        shell: pwsh
+        run: |
+          $resultPath = Join-Path $env:RUNNER_TEMP 'oasx-git-verify.txt'
+          $probe = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE 'test-package/OASX.Launcher.exe') `
+            -ArgumentList @('--verify-git-update', ('"' + $resultPath + '"')) `
+            -WorkingDirectory (Join-Path $env:GITHUB_WORKSPACE 'test-package') `
+            -Wait -PassThru
+          if (!(Test-Path $resultPath)) { throw 'Git updater probe produced no result.' }
+          $probeResult = Get-Content -LiteralPath $resultPath -Raw
+          Write-Host $probeResult
+          if ($probe.ExitCode -ne 0 -or $probeResult.Trim() -ne 'OK') {
+            throw 'Launcher could not fetch and stage the Git test package.'
+          }
+
+      - name: Verify Git package replacement
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ('oasx-git-apply-' + [guid]::NewGuid().ToString('N'))
+          $stage = Join-Path $root 'stage'
+          $install = Join-Path $env:RUNNER_TEMP ('oasx-git-install-' + [guid]::NewGuid().ToString('N'))
+          try {
+            git clone --quiet --depth 1 --single-branch --branch oasx-bin-test `
+              "https://github.com/$env:GITHUB_REPOSITORY.git" $stage
+            if ($LASTEXITCODE -ne 0) { throw 'Could not clone Git package for replacement test.' }
+            New-Item -ItemType Directory -Path $install -Force | Out-Null
+            Copy-Item -Path (Join-Path $env:GITHUB_WORKSPACE 'test-package/*') `
+              -Destination $install -Recurse -Force
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass `
+              -File (Join-Path $stage 'OASX.Update.Apply.ps1') `
+              -InstallDir $install -WorkRoot $root -LauncherPid 0 -TestMode
+            if ($LASTEXITCODE -ne 0) { throw 'Git package replacement failed.' }
+            $installed = (Get-Content -LiteralPath (Join-Path $install 'oasx-release.txt') -Raw).Trim()
+            if ($installed -ne "$env:GITHUB_SHA") { throw 'Installed Git package version mismatch.' }
+            if (!(Test-Path (Join-Path $install 'oasx-update.log'))) {
+              throw 'Replacement produced no diagnostic log.'
+            }
+          }
+          finally {
+            Remove-Item -LiteralPath $root, $install -Recurse -Force -ErrorAction SilentlyContinue
+          }
 
   create_release:
     name: Create Release
@@ -130,7 +347,7 @@ jobs:
   build_windows:
     name: Build Windows
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: windows-latest
+    runs-on: windows-2022
     needs: create_release
     steps:
       - name: Checkout code
@@ -187,6 +404,7 @@ jobs:
       - name: Build Windows app
         shell: pwsh
         run: |
+          ./launcher/Test-ApplyUpdate.ps1
           flutter build windows --release `
             --build-name "${{ needs.create_release.outputs.build_name }}" `
             --build-number "${{ needs.create_release.outputs.build_number }}"
@@ -209,6 +427,12 @@ jobs:
           } finally {
             Pop-Location
           }
+
+      - name: Add startup launcher to Windows release
+        shell: pwsh
+        run: |
+          ./launcher/Package-Windows.ps1 -Channel stable `
+            -Version "${{ needs.create_release.outputs.tag_name }}"
 
       - name: Package Windows release
         id: package
@@ -236,6 +460,93 @@ jobs:
             "${{ steps.package.outputs.asset_path }}" `
             --repo "$env:GITHUB_REPOSITORY" `
             --clobber
+
+  publish_personal_windows:
+    name: Publish Personal Windows
+    if: ${{ github.ref == 'refs/heads/personal' }}
+    runs-on: windows-2022
+    concurrency:
+      group: oasx-personal-publication
+      cancel-in-progress: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: true
+
+      - name: Build and package personal release
+        id: package
+        shell: pwsh
+        run: |
+          flutter test test/personal_update_source_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Personal update source test failed.' }
+          ./launcher/Test-ApplyUpdate.ps1
+          $version = Get-Date -Format 'yyyy.M.d'
+          $tag = "v$version.$env:GITHUB_RUN_NUMBER"
+          flutter build windows --release `
+            --build-name "$version" --build-number "$env:GITHUB_RUN_NUMBER"
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows build failed.' }
+          ./launcher/Package-Windows.ps1 -Channel stable -Version $tag
+          $releasePath = Join-Path $env:GITHUB_WORKSPACE 'build/windows/x64/runner/Release'
+          if (!(Test-Path $releasePath)) {
+            $releasePath = Join-Path $env:GITHUB_WORKSPACE 'build/windows/runner/Release'
+          }
+          $assetName = "oasx_${tag}_windows.zip"
+          $assetPath = Join-Path $env:GITHUB_WORKSPACE $assetName
+          Compress-Archive -Path (Join-Path $releasePath '*') -DestinationPath $assetPath
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "asset_path=$assetPath" >> $env:GITHUB_OUTPUT
+
+      - name: Publish personal release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        shell: pwsh
+        run: |
+          $current = gh api "repos/$env:GITHUB_REPOSITORY/commits/personal" --jq .sha
+          if ($current -ne "$env:GITHUB_SHA") {
+            Write-Host 'Newer personal commit exists; skip this package.'
+            exit 0
+          }
+          $tag = "${{ steps.package.outputs.tag }}"
+          if (-not (gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>$null)) {
+            gh release create $tag `
+              --repo "$env:GITHUB_REPOSITORY" `
+              --target "$env:GITHUB_SHA" `
+              --title "Personal OASX $tag" `
+              --notes "OASX personal stable build from $env:GITHUB_SHA"
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to create personal release.' }
+          }
+          gh release upload $tag "${{ steps.package.outputs.asset_path }}" `
+            --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to upload personal release.' }
+          if (-not (gh release view oasx-personal --repo "$env:GITHUB_REPOSITORY" 2>$null)) {
+            gh release create oasx-personal `
+              --repo "$env:GITHUB_REPOSITORY" `
+              --target "$env:GITHUB_SHA" `
+              --title 'OASX 稳定版' `
+              --notes 'personal 分支的 Windows 稳定包，由云构建自动更新。' `
+              --latest=false
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to create stable channel release.' }
+          }
+          gh release upload oasx-personal "${{ steps.package.outputs.asset_path }}" `
+            --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to upload stable channel package.' }
+          $assetName = Split-Path -Leaf "${{ steps.package.outputs.asset_path }}"
+          $oldAssets = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/oasx-personal" `
+            --jq '.assets[].name | select(startswith("oasx_v"))'
+          foreach ($old in $oldAssets) {
+            if ($old -and $old -ne $assetName) {
+              gh release delete-asset oasx-personal $old `
+                --repo "$env:GITHUB_REPOSITORY" --yes
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to remove old stable package.' }
+            }
+          }
 
   build_android:
     name: Build Android

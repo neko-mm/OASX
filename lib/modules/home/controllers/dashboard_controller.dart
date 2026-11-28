@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:get/get.dart';
@@ -72,11 +73,14 @@ enum HomeWorkbenchTab {
   tasks,
   stats,
   logs,
+  clicks,
 }
 
 /// Returns whether the tab belongs to the right desktop sidebar.
 bool isHomeWorkbenchSidebarTab(HomeWorkbenchTab value) {
-  return value == HomeWorkbenchTab.stats || value == HomeWorkbenchTab.logs;
+  return value == HomeWorkbenchTab.stats ||
+      value == HomeWorkbenchTab.logs ||
+      value == HomeWorkbenchTab.clicks;
 }
 
 /// Records which workbench tab opened the task parameter editor.
@@ -90,6 +94,21 @@ enum HomeTaskCatalogFilter {
   all,
   enabled,
   disabled,
+}
+
+/// 一条任务操作结果；左侧状态带逐条显示，不合并。
+class HomeTaskFeedback {
+  const HomeTaskFeedback({
+    required this.taskName,
+    required this.success,
+    required this.time,
+    this.resultText,
+  });
+
+  final String taskName;
+  final bool success;
+  final DateTime time;
+  final String? resultText;
 }
 
 /// Returns the visible workbench tabs for the active layout mode.
@@ -107,6 +126,7 @@ List<HomeWorkbenchTab> resolveHomeWorkbenchTabs(
     HomeWorkbenchTab.tasks,
     HomeWorkbenchTab.logs,
     HomeWorkbenchTab.stats,
+    HomeWorkbenchTab.clicks,
   ];
 }
 
@@ -120,6 +140,7 @@ List<HomeWorkbenchTab> resolveHomeWorkbenchSidebarTabs(
   return const [
     HomeWorkbenchTab.logs,
     HomeWorkbenchTab.stats,
+    HomeWorkbenchTab.clicks,
   ];
 }
 
@@ -137,6 +158,7 @@ class HomeDashboardController extends GetxController {
   final isStartupConnectionFailed = false.obs;
   final isStartupAutoDeploying = false.obs;
   final startupLoadingMessage = ''.obs;
+  final startupFailureMessage = ''.obs;
   final isLinkModeEnabled = false.obs;
   final linkedScriptList = <String>[].obs;
   final searchQuery = ''.obs;
@@ -154,6 +176,9 @@ class HomeDashboardController extends GetxController {
   final activeTaskName = ''.obs;
   final activeDragPayload = Rxn<ConfigDragPayload>();
   final pendingDragCopyTargets = <String>[].obs;
+  final taskFeedbacks = <HomeTaskFeedback>[].obs;
+  final Queue<HomeTaskFeedback> _taskFeedbackQueue = Queue<HomeTaskFeedback>();
+  final Map<HomeTaskFeedback, Timer> _taskFeedbackTimers = {};
   final _taskParameterEntrySource = Rxn<HomeTaskParameterEntrySource>();
   final _taskAvailabilityCache = <String, bool>{};
 
@@ -176,9 +201,44 @@ class HomeDashboardController extends GetxController {
 
   @override
   void onClose() {
+    for (final timer in _taskFeedbackTimers.values) {
+      timer.cancel();
+    }
+    _taskFeedbackTimers.clear();
+    _taskFeedbackQueue.clear();
+    taskFeedbacks.clear();
     _workspaceSyncWorker?.dispose();
     _workspaceSyncWorker = null;
     super.onClose();
+  }
+
+  void showTaskFeedback(
+    String taskName, {
+    required bool success,
+    String? resultText,
+  }) {
+    _taskFeedbackQueue.add(HomeTaskFeedback(
+      taskName: taskName,
+      success: success,
+      time: DateTime.now(),
+      resultText: resultText,
+    ));
+    _fillTaskFeedbackSlots();
+  }
+
+  void _fillTaskFeedbackSlots() {
+    while (taskFeedbacks.length < 2 && _taskFeedbackQueue.isNotEmpty) {
+      final next = _taskFeedbackQueue.removeFirst();
+      taskFeedbacks.add(next);
+      _taskFeedbackTimers[next] = Timer(
+        Duration(milliseconds: next.success ? 1800 : 3200),
+        () {
+          _taskFeedbackTimers.remove(next);
+          taskFeedbacks.remove(next);
+          _fillTaskFeedbackSlots();
+        },
+      );
+    }
   }
 
   void setControlScripts(Iterable<String> scripts) {

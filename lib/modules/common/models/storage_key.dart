@@ -1,5 +1,6 @@
 enum StorageKey {
   dark,
+  visualThemeVersion,
   language,
   username,
   password,
@@ -20,4 +21,7 @@ enum StorageKey {
   homeWorkbenchCollectionWidth,
   homeWorkbenchSplitRatio,
   autoDeploy,
+  oasDeployYamlPath,
+  appearancePanelOpacity,
+  appearanceBackgroundImage,
 }

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:oasx/modules/home/controllers/dashboard_controller.dart';
+import 'package:oasx/modules/common/widgets/glass_panel.dart';
+import 'package:oasx/modules/common/widgets/underlined_tab.dart';
 import 'package:oasx/modules/home/models/config_model.dart';
 import 'package:oasx/modules/home/models/home_workbench_layout.dart';
 import 'package:oasx/modules/home/widgets/config_state_indicator.dart';
+import 'package:oasx/modules/home/widgets/click_trace_panel.dart';
 import 'package:oasx/modules/home/widgets/log_center_panel.dart';
 import 'package:oasx/modules/home/widgets/statistics_panel.dart';
 import 'package:oasx/modules/home/widgets/task_catalog_panel.dart';
@@ -45,7 +48,7 @@ class ActiveConfigPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return GlassPanel(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Obx(() {
@@ -99,15 +102,14 @@ class ActiveConfigPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 4,
+                runSpacing: 4,
                 children: tabs
                     .map(
-                      (tab) => ChoiceChip(
-                        label: Text(_tabLabel(tab)),
-                        showCheckmark: false,
+                      (tab) => UnderlinedTab(
+                        label: _tabLabel(tab),
                         selected: currentTab == tab,
-                        onSelected: (_) => onChangeTab(tab),
+                        onTap: () => onChangeTab(tab),
                       ),
                     )
                     .toList(),
@@ -144,6 +146,7 @@ class ActiveConfigPanel extends StatelessWidget {
         ),
       HomeWorkbenchTab.stats => const ScriptStatisticsPanel(),
       HomeWorkbenchTab.logs => LogCenterPanel(scriptName: script.name),
+      HomeWorkbenchTab.clicks => ClickTracePanel(scriptName: script.name),
     };
   }
 
@@ -153,6 +156,7 @@ class ActiveConfigPanel extends StatelessWidget {
       HomeWorkbenchTab.tasks => I18n.homeTasksTab.tr,
       HomeWorkbenchTab.stats => I18n.homeStatsTab.tr,
       HomeWorkbenchTab.logs => I18n.log.tr,
+      HomeWorkbenchTab.clicks => I18n.homeClicksTab.tr,
     };
   }
 }

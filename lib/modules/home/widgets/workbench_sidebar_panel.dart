@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:oasx/modules/home/controllers/dashboard_controller.dart';
+import 'package:oasx/modules/common/widgets/glass_panel.dart';
+import 'package:oasx/modules/common/widgets/underlined_tab.dart';
 import 'package:oasx/modules/home/models/home_workbench_layout.dart';
+import 'package:oasx/modules/home/widgets/click_trace_panel.dart';
 import 'package:oasx/modules/home/widgets/log_center_panel.dart';
 import 'package:oasx/modules/home/widgets/statistics_panel.dart';
 import 'package:oasx/translation/i18n_content.dart';
@@ -23,7 +26,7 @@ class WorkbenchSidebarPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return GlassPanel(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Obx(() {
@@ -37,15 +40,14 @@ class WorkbenchSidebarPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 4,
+                runSpacing: 4,
                 children: tabs
                     .map(
-                      (tab) => ChoiceChip(
-                        label: Text(_tabLabel(tab)),
-                        showCheckmark: false,
+                      (tab) => UnderlinedTab(
+                        label: _tabLabel(tab),
                         selected: currentTab == tab,
-                        onSelected: (_) =>
+                        onTap: () =>
                             controller.setActiveWorkbenchSidebarTabValue(tab),
                       ),
                     )
@@ -57,6 +59,8 @@ class WorkbenchSidebarPanel extends StatelessWidget {
                   HomeWorkbenchTab.stats => const ScriptStatisticsPanel(),
                   HomeWorkbenchTab.logs =>
                     LogCenterPanel(scriptName: scriptName),
+                  HomeWorkbenchTab.clicks =>
+                    ClickTracePanel(scriptName: scriptName),
                   _ => const SizedBox.shrink(),
                 },
               ),
@@ -72,6 +76,7 @@ class WorkbenchSidebarPanel extends StatelessWidget {
     return switch (value) {
       HomeWorkbenchTab.stats => I18n.homeStatsTab.tr,
       HomeWorkbenchTab.logs => I18n.log.tr,
+      HomeWorkbenchTab.clicks => I18n.homeClicksTab.tr,
       _ => '',
     };
   }

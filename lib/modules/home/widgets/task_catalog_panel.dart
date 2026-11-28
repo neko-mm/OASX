@@ -458,7 +458,7 @@ class _CatalogTaskRow extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         decoration: BoxDecoration(
           color: isDraggingTask ? dragColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(3),
         ),
         child: SplitScrollRow(
           scrollKey: PageStorageKey<String>('task-row-scroll-${task.name}'),
@@ -596,7 +596,7 @@ class _CatalogSectionCard extends StatelessWidget {
               ? cardColor
               : scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7)),
       ),
       child: Column(

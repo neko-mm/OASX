@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:oasx/modules/common/models/config_drag_payload.dart';
+import 'package:oasx/modules/common/widgets/glass_panel.dart';
 import 'package:oasx/modules/home/controllers/dashboard_controller.dart';
 import 'package:oasx/modules/home/models/config_model.dart';
 import 'package:oasx/modules/home/widgets/config_collection_tile.dart';
@@ -81,7 +82,7 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return GlassPanel(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Obx(() {
@@ -135,9 +136,106 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
                         ),
                       ),
               ),
+              const SizedBox(height: 8),
+              Divider(
+                height: 1,
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+              SizedBox(
+                height: 72,
+                child: Obx(() {
+                  final feedbacks = widget.controller.taskFeedbacks;
+                  return Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      children: List.generate(2, (index) {
+                        final feedback = index < feedbacks.length
+                            ? feedbacks[index] : null;
+                        return ClipRect(
+                          child: SizedBox(
+                            height: 34,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              layoutBuilder: (current, previous) => Stack(
+                                fit: StackFit.expand,
+                                children: [...previous, if (current != null) current],
+                              ),
+                              transitionBuilder: (child, animation) =>
+                                  AnimatedBuilder(
+                                animation: animation,
+                                child: child,
+                                builder: (context, child) => Opacity(
+                                  opacity: animation.value,
+                                  child: FractionalTranslation(
+                                    translation: Offset(0,
+                                        animation.status == AnimationStatus.reverse
+                                            ? animation.value - 1
+                                            : 1 - animation.value),
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                              child: feedback == null
+                                  ? SizedBox(key: ValueKey('empty-$index'))
+                                  : KeyedSubtree(
+                                      key: ValueKey(feedback),
+                                      child: _buildFeedbackRow(context, feedback),
+                                    ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  );
+                }),
+              ),
             ],
           );
         }),
+      ),
+    );
+  }
+
+  Widget _buildFeedbackRow(BuildContext context, HomeTaskFeedback feedback) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = feedback.success
+        ? (dark ? const Color(0xFF80D8F3) : const Color(0xFF087C9D))
+        : Theme.of(context).colorScheme.error;
+    final time = feedback.time;
+    final result = feedback.resultText ??
+        (feedback.success ? I18n.homeTaskSaved.tr : I18n.homeTaskSaveFailed.tr);
+    final clock = '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}:'
+        '${time.second.toString().padLeft(2, '0')}';
+    return SizedBox(
+      height: 34,
+      child: Row(
+        children: [
+          Icon(
+            feedback.success
+                ? Icons.check_circle_outline_rounded
+                : Icons.error_outline_rounded,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${feedback.taskName} · $result',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: color, fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            clock,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 11,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -170,7 +268,7 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
                     context,
                   ).colorScheme.primaryContainer.withValues(alpha: 0.28)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(3),
             border: Border.all(
               color: isHighlighted
                   ? Theme.of(context).colorScheme.primary
